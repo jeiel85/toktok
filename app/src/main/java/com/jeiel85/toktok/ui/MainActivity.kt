@@ -106,8 +106,6 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() { sound.release(); super.onDestroy() }
 }
 
-private val WORDS = listOf("톡 하고 터질 때마다 마음이 가벼워져요.", "큰 무리를 기다려도, 작은 무리부터 터뜨려도 좋아요.", "막히면 방울이 알아서 섞여요.", "무지개 방울은 아껴 두어도 돼요.", "시원한 한 잔, 천천히 즐겨요.")
-
 private class Fly(var at: Offset, val speed: Offset, var life: Float, val size: Float, val beat: Float)
 
 @Composable
@@ -261,7 +259,7 @@ private fun Play(popping: Popping, sound: Sound, soundOn: Boolean, setSound: () 
         AnimatedVisibility(finished, Modifier.align(if (wide) Alignment.CenterEnd else Alignment.BottomCenter).padding(top = if (wide && h / px >= 360) 104.dp else 0.dp).fillMaxWidth(side), enter = slideInVertically { it / 2 } + fadeIn()) {
             Column(Modifier.verticalScroll(rememberScrollState()).background(drink.ground.copy(alpha = .9f)).padding(24.dp)) {
                 Text("${popping.count}번 터뜨려\n한 잔이 완성됐어요", color = drink.ink, fontSize = 30.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold)
-                Text(WORDS[glass.number % WORDS.size], Modifier.padding(top = 8.dp, bottom = 20.dp), color = drink.ink, fontSize = 16.sp)
+                Spacer(Modifier.height(20.dp))
                 Button(next, Modifier.widthIn(max = 360.dp).fillMaxWidth().height(56.dp), shape = RoundedCornerShape(28.dp), colors = ButtonDefaults.buttonColors(drink.ink, drink.ground)) { Text("다음 잔으로", fontSize = 17.sp, fontWeight = FontWeight.Bold) }
             }
         }
