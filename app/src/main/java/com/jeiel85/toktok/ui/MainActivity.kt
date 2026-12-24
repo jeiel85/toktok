@@ -139,7 +139,8 @@ private fun Play(popping: Popping, sound: Sound, soundOn: Boolean, setSound: () 
         if (pops == null) { refused = cell; nudge = 0f; sound.tok(.1f); return false }
         // The glass is still shown as it lay: the pop is shown first, then the rise, then a stir if one followed.
         pending += pops; shown = pops.first().before
-        val many = pops.first().gone.size
+        // The pressed bubble of a large bunch popped too, though a big or rainbow bubble took its place.
+        val many = pops.first().let { it.gone.size + if (it.born >= 0) 1 else 0 }
         sound.place(many / 2); if (many >= Glass.FOR_BIG) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         save(popping.log)
         return true
@@ -148,9 +149,11 @@ private fun Play(popping: Popping, sound: Sound, soundOn: Boolean, setSound: () 
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         val px = LocalDensity.current.density
         val w = constraints.maxWidth.toFloat(); val h = constraints.maxHeight.toFloat()
-        val wide = w > h; val bar = 60 * px; val gap = 12 * px; val chips = 44 * px
-        // On a screen wider than tall the glass takes the whole height and the bars stand in the column beside it.
-        val area = if (wide) Rect(gap, gap, w * .58f, h - gap) else Rect(gap, bar + chips, w - gap, h - bar - 4 * px)
+        // The bars stand beside the board only where the window is wide enough for a column of them; a window a little wider than tall keeps them above and below.
+        val wide = w > h && w >= 500 * px; val bar = 60 * px; val gap = 12 * px; val chips = 44 * px
+        // On a screen wider than tall the glass takes the whole height and the bars stand in the column beside it, which is never narrower than three goals need.
+        val side = if (wide) maxOf(.42f, 300 * px / w).coerceAtMost(.62f) else 1f
+        val area = if (wide) Rect(gap, gap, w * (1f - side), h - gap) else Rect(gap, bar + chips, w - gap, h - bar - 4 * px)
         val tray = remember(w, h) { Tray(glass, area, 72 * px) }
         val c = tray.cell
 
@@ -160,7 +163,7 @@ private fun Play(popping: Popping, sound: Sound, soundOn: Boolean, setSound: () 
                 val dt = if (last == 0L) 0f else ((t - last) / 1e9f).coerceAtMost(.04f); last = t
                 val pop = pending.firstOrNull()
                 if (pop != null) {
-                    moving += dt / if (stage == 1) (if (pop.mixed) .26f else .22f) else .24f
+                    moving += dt / if (stage == 1) (if (pop.mixed) .24f else .19f) else .21f
                     if (moving >= 1f) {
                         moving = 0f
                         // The bubbles have popped: the glass is shown as it lies after the rise, each bubble still as low as it was.
@@ -181,8 +184,11 @@ private fun Play(popping: Popping, sound: Sound, soundOn: Boolean, setSound: () 
             awaitEachGesture {
                 val down = awaitFirstDown(); if (finished) return@awaitEachGesture
                 down.consume(); val from = tray.cellAt(down.position); var off = false; var taken = false
+                // A touch that comes while the glass is still moving only brings the picture up to date: a press pops what was seen, not what has risen into its place since.
+                val late = pending.isNotEmpty()
+                if (late) { catchUp(); version++ }
                 // The bunch under the finger is ringed while it rests there.
-                if (from != null && pending.isEmpty()) { held = popping.reach(from); version++ }
+                else if (from != null) { held = popping.reach(from); version++ }
                 while (true) {
                     val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                     // A touch that the system takes away comes as a lift already used up: nothing pops for that.
@@ -192,7 +198,7 @@ private fun Play(popping: Popping, sound: Sound, soundOn: Boolean, setSound: () 
                     change.consume()
                     if (!change.pressed) break
                 }
-                if (!off && !taken && from != null) go(from) else if (held.isNotEmpty()) { held = emptySet(); version++ }
+                if (!off && !taken && !late && from != null) go(from) else if (held.isNotEmpty()) { held = emptySet(); version++ }
             }
         }) {
             time; version
@@ -225,7 +231,7 @@ private fun Play(popping: Popping, sound: Sound, soundOn: Boolean, setSound: () 
                 })
             }
         }
-        Column(Modifier.align(Alignment.TopEnd).fillMaxWidth(if (wide) .42f else 1f)) {
+        Column(Modifier.align(Alignment.TopEnd).fillMaxWidth(side)) {
             Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("${glass.number}번째 잔", fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = drink.ink, maxLines = 1, softWrap = false)
@@ -235,24 +241,24 @@ private fun Play(popping: Popping, sound: Sound, soundOn: Boolean, setSound: () 
                 Tool(Icons.Outlined.GridView, "완성한 잔 보기", drink.ink, album)
             }
             // What the glass still wants: the kind, and how many of how many are in.
-            Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(44.dp).padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 for ((kind, many) in glass.wanted) {
                     val got = if (version >= 0) minOf(popping.got(kind), many) else 0
-                    Row(Modifier.padding(end = 14.dp).semantics(mergeDescendants = true) { contentDescription = "모을 ${NAMES[kind]} ${many}개 중 ${got}개" }, verticalAlignment = Alignment.CenterVertically) {
-                        Canvas(Modifier.size(30.dp)) { bubble(kind, center, size.minDimension * 1.05f, if (got >= many) .45f else 1f) }
+                    Row(Modifier.padding(end = 10.dp).semantics(mergeDescendants = true) { contentDescription = "모을 ${NAMES[kind]} ${many}개 중 ${got}개" }, verticalAlignment = Alignment.CenterVertically) {
+                        Canvas(Modifier.size(28.dp)) { bubble(kind, center, size.minDimension * 1.05f, if (got >= many) .45f else 1f) }
                         Text("$got/$many", Modifier.padding(start = 3.dp), color = drink.ink.copy(alpha = if (got >= many) .5f else 1f), fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
                 }
             }
         }
-        if (!finished) Row(Modifier.align(if (wide) Alignment.BottomEnd else Alignment.BottomCenter).fillMaxWidth(if (wide) .42f else 1f).height(60.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (glass.number < 3) "같은 방울이 둘 넘게 붙어 있으면 눌러서 터뜨려요" else if (glass.number == 3) "다섯 넘게 터뜨리면 큰 방울이, 여덟 넘게는 무지개 방울이 생겨요" else "",
+        if (!finished) Row(Modifier.align(if (wide) Alignment.BottomEnd else Alignment.BottomCenter).fillMaxWidth(side).heightIn(min = 60.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (glass.number < 3) "같은 방울이 둘 이상 붙어 있으면 눌러서 터뜨려요" else if (glass.number == 3) "다섯 이상 터뜨리면 큰 방울이, 여덟 이상이면 무지개 방울이 생겨요" else "",
                 Modifier.weight(1f).padding(start = 4.dp), color = drink.ink, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Tool(Icons.AutoMirrored.Outlined.Undo, "하나 되돌리기", drink.ink) { if (popping.undo()) { catchUp(); held = emptySet(); version++; save(popping.log); sound.tok(.18f) } }
             Tool(Icons.Outlined.Lightbulb, "하나 터뜨려 주기", drink.ink) { popping.hint()?.let { go(it) } }
         }
         // On a wide screen the panel stays under the top bars, so the sound and album buttons can still be pressed; a window too low for both gives the panel all of its height.
-        AnimatedVisibility(finished, Modifier.align(if (wide) Alignment.CenterEnd else Alignment.BottomCenter).padding(top = if (wide && h / px >= 360) 104.dp else 0.dp).fillMaxWidth(if (wide) .42f else 1f), enter = slideInVertically { it / 2 } + fadeIn()) {
+        AnimatedVisibility(finished, Modifier.align(if (wide) Alignment.CenterEnd else Alignment.BottomCenter).padding(top = if (wide && h / px >= 360) 104.dp else 0.dp).fillMaxWidth(side), enter = slideInVertically { it / 2 } + fadeIn()) {
             Column(Modifier.verticalScroll(rememberScrollState()).background(drink.ground.copy(alpha = .9f)).padding(24.dp)) {
                 Text("${popping.count}번 터뜨려\n한 잔이 완성됐어요", color = drink.ink, fontSize = 30.sp, lineHeight = 40.sp, fontWeight = FontWeight.Bold)
                 Text(WORDS[glass.number % WORDS.size], Modifier.padding(top = 8.dp, bottom = 20.dp), color = drink.ink, fontSize = 16.sp)
